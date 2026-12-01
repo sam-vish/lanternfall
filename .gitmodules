@@ -1,0 +1,3 @@
+[submodule ".claude/skills/line-art-animation"]
+	path = .claude/skills/line-art-animation
+	url = https://github.com/JDhruv14/line-art-animation

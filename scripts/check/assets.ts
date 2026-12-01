@@ -1,0 +1,24 @@
+// assets.ts — zero-asset proof: every file in dist/ and every network request on load of the built site.
+import { chromium } from 'playwright';
+import { preview } from 'vite';
+import { readdirSync, statSync, writeFileSync } from 'node:fs';
+import { join, extname } from 'node:path';
+const walk = (d: string): string[] => readdirSync(d).flatMap((f) => { const p = join(d, f); return statSync(p).isDirectory() ? walk(p) : [p]; });
+const files = walk('dist').map((p) => ({ path: p.replace(/^dist\//, ''), kb: +(statSync(p).size / 1024).toFixed(1), ext: extname(p) }));
+const IMG = /\.(png|jpe?g|gif|webp|avif|svg|ico|bmp)$/i, MEDIA = /\.(mp4|webm|mov|mp3|wav|ogg|m4a)$/i, MODEL = /\.(glb|gltf|obj|fbx|usdz)$/i;
+const server = await preview({ preview: { port: 4322, strictPort: false }, logLevel: 'warn' });
+const url = (server.resolvedUrls?.local[0] ?? 'http://localhost:4322/').replace(/\/$/, '');
+const b = await chromium.launch();
+const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
+const reqs: Array<{ url: string; type: string }> = [];
+p.on('request', (r) => reqs.push({ url: r.url().replace(url, ''), type: r.resourceType() }));
+await p.goto(`${url}/`); await p.waitForTimeout(6000);
+await p.mouse.wheel(0, 4000); await p.waitForTimeout(3000);
+await b.close(); await new Promise<void>((r) => server.httpServer.close(() => r()));
+const bad = files.filter((f) => (IMG.test(f.path) && f.path !== 'og.png') || MEDIA.test(f.path) || MODEL.test(f.path));
+const badReq = reqs.filter((r) => ['image', 'media'].includes(r.type) || IMG.test(r.url.split('?')[0]) || MEDIA.test(r.url) || MODEL.test(r.url));
+const report = { files, requests: reqs, imageMediaModelFiles: bad, imageMediaModelRequests: badReq };
+writeFileSync('notes/zero-asset-proof.json', JSON.stringify(report, null, 1));
+console.log('dist files:'); files.forEach((f) => console.log(`  ${f.path}  ${f.kb} KB`));
+console.log('requests on load + scroll:'); reqs.forEach((r) => console.log(`  [${r.type}] ${r.url}`));
+console.log(`image/video/audio/model files (besides the build-time og.png): ${bad.length}; such requests: ${badReq.length}`);
